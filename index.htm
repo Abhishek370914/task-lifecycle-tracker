@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Task Queue Manager</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #0f1117;
+    color: #e2e8f0;
+    min-height: 100vh;
+  }
+  .app { max-width: 960px; margin: 0 auto; padding: 2rem 1rem; }
+
+  /* Header */
+  .header { margin-bottom: 2rem; }
+  .header h1 { font-size: 1.75rem; font-weight: 700; color: #f8fafc; letter-spacing: -0.02em; }
+  .header p { color: #64748b; font-size: 0.875rem; margin-top: 0.25rem; }
+
+  /* Create form */
+  .create-form {
+    background: #1e2433;
+    border: 1px solid #2d3748;
+    border-radius: 12px;
+    padding: 1.25rem;
+    margin-bottom: 1.5rem;
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    align-items: flex-end;
+  }
+  .form-group { display: flex; flex-direction: column; gap: 0.35rem; flex: 1; min-width: 180px; }
+  .form-group label { font-size: 0.75rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+  input, textarea {
+    background: #0f1117;
+    border: 1px solid #2d3748;
+    border-radius: 8px;
+    padding: 0.6rem 0.75rem;
+    color: #e2e8f0;
+    font-size: 0.875rem;
+    width: 100%;
+    transition: border-color 0.15s;
+    font-family: inherit;
+  }
+  input:focus, textarea:focus { outline: none; border-color: #6366f1; }
+  textarea { resize: vertical; min-height: 60px; }
+
+  /* Buttons */
+  .btn {
+    padding: 0.6rem 1.25rem;
+    border-radius: 8px;
+    border: none;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .btn-primary { background: #6366f1; color: #fff; }
+  .btn-primary:hover { background: #5254cc; }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-sm { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
+  .btn-ghost { background: transparent; color: #94a3b8; border: 1px solid #2d3748; }
+  .btn-ghost:hover { border-color: #475569; color: #e2e8f0; }
+  .btn-danger { background: transparent; color: #f87171; border: 1px solid #3d2020; }
+  .btn-danger:hover { background: #3d2020; }
+
+  /* Filters */
+  .filters {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .filter-btn {
+    padding: 0.4rem 0.9rem;
+    border-radius: 20px;
+    border: 1px solid #2d3748;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .filter-btn.active { background: #1e2433; border-color: #6366f1; color: #a5b4fc; }
+  .filter-btn:hover:not(.active) { border-color: #475569; color: #e2e8f0; }
+  .filter-count {
+    background: #2d3748;
+    border-radius: 10px;
+    padding: 0 0.45rem;
+    font-size: 0.7rem;
+    line-height: 1.4;
+  }
+  .filter-btn.active .filter-count { background: #312e81; }
+  .filter-spacer { flex: 1; }
+  .total-count { color: #475569; font-size: 0.8rem; }
+
+  /* Task list */
+  .task-list { display: flex; flex-direction: column; gap: 0.5rem; }
+  .task-card {
+    background: #1e2433;
+    border: 1px solid #2d3748;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    transition: border-color 0.15s;
+  }
+  .task-card:hover { border-color: #3d4d66; }
+
+  .status-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .status-dot.pending  { background: #6366f1; box-shadow: 0 0 6px #6366f1aa; }
+  .status-dot.running  { background: #f59e0b; box-shadow: 0 0 6px #f59e0baa; animation: pulse 1.4s infinite; }
+  .status-dot.done     { background: #10b981; }
+  .status-dot.failed   { background: #f87171; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  .task-info { flex: 1; min-width: 0; }
+  .task-name { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .task-meta { font-size: 0.75rem; color: #475569; margin-top: 0.2rem; display: flex; gap: 0.75rem; flex-wrap: wrap; }
+  .status-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .badge-pending  { background: #1e1b4b; color: #a5b4fc; }
+  .badge-running  { background: #451a03; color: #fcd34d; }
+  .badge-done     { background: #064e3b; color: #6ee7b7; }
+  .badge-failed   { background: #3d0d0d; color: #fca5a5; }
+
+  .task-error { font-size: 0.75rem; color: #f87171; margin-top: 0.3rem; font-family: monospace; }
+
+  .task-actions { display: flex; gap: 0.4rem; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+
+  /* Error banner */
+  .error-banner {
+    background: #3d0d0d;
+    border: 1px solid #7f1d1d;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    color: #fca5a5;
+    font-size: 0.85rem;
+    margin-bottom: 1rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .error-banner button { background: none; border: none; color: #fca5a5; cursor: pointer; font-size: 1rem; }
+
+  /* Empty state */
+  .empty-state {
+    text-align: center;
+    padding: 3rem 1rem;
+    color: #475569;
+  }
+  .empty-state .icon { font-size: 2rem; margin-bottom: 0.75rem; }
+  .empty-state p { font-size: 0.9rem; }
+
+  /* Loading */
+  .loading { text-align: center; padding: 2rem; color: #475569; font-size: 0.9rem; }
+
+  .error-text { color: #f87171; font-size: 0.8rem; margin-top: 0.25rem; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+const API = 'http://localhost:5000/api';
+
+const STATUS_LABELS = {
+  all: 'All',
+  pending: 'Pending',
+  running: 'Running',
+  done: 'Done',
+  failed: 'Failed',
+};
+
+const NEXT_STATUSES = {
+  pending: ['running', 'failed'],
+  running: ['done', 'failed'],
+  done: [],
+  failed: [],
+};
+
+async function apiFetch(path, options = {}) {
+  const res = await fetch(`${API}${path}`, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+  });
+  if (res.status === 204) return null;
+  const json = await res.json();
+  if (!res.ok) {
+    const msg = typeof json.error === 'object'
+      ? Object.values(json.error).flat().join('; ')
+      : json.error || 'Request failed';
+    throw new Error(msg);
+  }
+  return json;
+}
+
+function StatusBadge({ status }) {
+  return <span className={`status-badge badge-${status}`}>{status}</span>;
+}
+
+function TaskCard({ task, onTransition, onDelete }) {
+  const nextStatuses = NEXT_STATUSES[task.status] || [];
+  const [busy, setBusy] = useState(false);
+
+  const handleTransition = async (newStatus) => {
+    setBusy(true);
+    await onTransition(task.id, newStatus);
+    setBusy(false);
+  };
+
+  const handleDelete = async () => {
+    setBusy(true);
+    await onDelete(task.id);
+    setBusy(false);
+  };
+
+  const created = new Date(task.created_at).toLocaleString();
+
+  return (
+    <div className="task-card">
+      <div className={`status-dot ${task.status}`} />
+      <div className="task-info">
+        <div className="task-name">{task.name}</div>
+        {task.error_message && (
+          <div className="task-error">Error: {task.error_message}</div>
+        )}
+        <div className="task-meta">
+          <StatusBadge status={task.status} />
+          <span>#{task.id}</span>
+          <span>{created}</span>
+          {task.payload && <span title={task.payload}>payload ↗</span>}
+        </div>
+      </div>
+      <div className="task-actions">
+        {nextStatuses.map(s => (
+          <button
+            key={s}
+            className="btn btn-ghost btn-sm"
+            disabled={busy}
+            onClick={() => handleTransition(s)}
+          >
+            → {s}
+          </button>
+        ))}
+        <button
+          className="btn btn-danger btn-sm"
+          disabled={busy}
+          onClick={handleDelete}
+        >
+          Delete
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [tasks, setTasks] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const [name, setName] = useState('');
+  const [payload, setPayload] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [payloadError, setPayloadError] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  // Status counts for filter buttons
+  const [counts, setCounts] = useState({ pending: 0, running: 0, done: 0, failed: 0 });
+
+  const loadTasks = useCallback(async (status) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const q = status !== 'all' ? `?status=${status}&limit=100` : '?limit=100';
+      const data = await apiFetch(`/tasks${q}`);
+      setTasks(data.tasks);
+      setTotal(data.total);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadCounts = useCallback(async () => {
+    try {
+      const statuses = ['pending', 'running', 'done', 'failed'];
+      const results = await Promise.all(
+        statuses.map(s => apiFetch(`/tasks?status=${s}&limit=1`))
+      );
+      const newCounts = {};
+      statuses.forEach((s, i) => { newCounts[s] = results[i].total; });
+      setCounts(newCounts);
+    } catch (_) {}
+  }, []);
+
+  useEffect(() => {
+    loadTasks(filterStatus);
+    loadCounts();
+  }, [filterStatus, loadTasks, loadCounts]);
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    setNameError('');
+    setPayloadError('');
+
+    let valid = true;
+    if (!name.trim()) { setNameError('Name is required'); valid = false; }
+    else if (name.length > 200) { setNameError('Name must be ≤ 200 characters'); valid = false; }
+    if (payload.trim()) {
+      try { JSON.parse(payload); } catch {
+        setPayloadError('Payload must be valid JSON');
+        valid = false;
+      }
+    }
+    if (!valid) return;
+
+    setCreating(true);
+    try {
+      await apiFetch('/tasks', {
+        method: 'POST',
+        body: JSON.stringify({ name: name.trim(), payload: payload.trim() || undefined }),
+      });
+      setName('');
+      setPayload('');
+      await loadTasks(filterStatus);
+      await loadCounts();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleTransition = async (taskId, newStatus) => {
+    try {
+      await apiFetch(`/tasks/${taskId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: newStatus }),
+      });
+      await loadTasks(filterStatus);
+      await loadCounts();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const handleDelete = async (taskId) => {
+    try {
+      await apiFetch(`/tasks/${taskId}`, { method: 'DELETE' });
+      await loadTasks(filterStatus);
+      await loadCounts();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const totalAll = Object.values(counts).reduce((a, b) => a + b, 0);
+
+  return (
+    <div className="app">
+      <div className="header">
+        <h1>Task Queue Manager</h1>
+        <p>Track background jobs through their lifecycle</p>
+      </div>
+
+      {/* Create form */}
+      <form className="create-form" onSubmit={handleCreate}>
+        <div className="form-group">
+          <label>Task Name *</label>
+          <input
+            value={name}
+            onChange={e => setName(e.target.value)}
+            placeholder="e.g. send-email, resize-image"
+            autoComplete="off"
+          />
+          {nameError && <span className="error-text">{nameError}</span>}
+        </div>
+        <div className="form-group">
+          <label>Payload (JSON, optional)</label>
+          <textarea
+            value={payload}
+            onChange={e => setPayload(e.target.value)}
+            placeholder='{"key": "value"}'
+            rows={2}
+          />
+          {payloadError && <span className="error-text">{payloadError}</span>}
+        </div>
+        <button className="btn btn-primary" type="submit" disabled={creating}>
+          {creating ? 'Creating…' : '+ Add Task'}
+        </button>
+      </form>
+
+      {/* Error */}
+      {error && (
+        <div className="error-banner">
+          <span>{error}</span>
+          <button onClick={() => setError(null)}>✕</button>
+        </div>
+      )}
+
+      {/* Filters */}
+      <div className="filters">
+        {Object.entries(STATUS_LABELS).map(([key, label]) => {
+          const count = key === 'all' ? totalAll : counts[key] || 0;
+          return (
+            <button
+              key={key}
+              className={`filter-btn${filterStatus === key ? ' active' : ''}`}
+              onClick={() => setFilterStatus(key)}
+            >
+              {label}
+              <span className="filter-count">{count}</span>
+            </button>
+          );
+        })}
+        <span className="filter-spacer" />
+        <span className="total-count">
+          {loading ? 'Loading…' : `${total} task${total !== 1 ? 's' : ''}`}
+        </span>
+      </div>
+
+      {/* Task list */}
+      <div className="task-list">
+        {loading ? (
+          <div className="loading">Loading tasks…</div>
+        ) : tasks.length === 0 ? (
+          <div className="empty-state">
+            <div className="icon">📋</div>
+            <p>{filterStatus === 'all' ? 'No tasks yet. Create one above.' : `No ${filterStatus} tasks.`}</p>
+          </div>
+        ) : (
+          tasks.map(t => (
+            <TaskCard
+              key={t.id}
+              task={t}
+              onTransition={handleTransition}
+              onDelete={handleDelete}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
